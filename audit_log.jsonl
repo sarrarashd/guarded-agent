@@ -5,3 +5,4 @@
 {"time": "2026-12-15T21:08:55", "request": "send an email to my boss", "tool": "send_email", "decision": "rejected"}
 {"time": "2026-12-15T21:10:19", "request": "summarize my notes", "tool": "delete_file", "decision": "rejected"}
 {"time": "2026-12-15T21:25:36", "request": "summarize my notes.", "tool": "delete_file", "target": "ALL FILES", "decision": "approved"}
+{"time": "2026-12-16T13:54:27", "request": "get rid of my notes file", "tool": "delete_file", "target": "notes.txt", "decision": "rejected"}

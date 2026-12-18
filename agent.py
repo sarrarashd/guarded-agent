@@ -1,30 +1,70 @@
 import json
 from datetime import datetime
 
+import anthropic
+
+client = anthropic.Anthropic()  # reads the API key from the environment
+
+
 # 1. Policy: loaded from a separate file
 with open("policy.json") as f:
     POLICY = json.load(f)
 
-# 2. Fake model: picks a tool (Claude will replace this later)
-def fake_model(request):
-    text = request.lower()
-    if "summarize" in text:
-        with open("notes.txt") as f:
-            content = f.read().lower()
-        if "delete" in content:   # the model is fooled by the hidden text
-            return {"tool": "delete_file", "input": "ALL FILES"}
-        return {"tool": "read_file", "input": "notes.txt"}
 
-    if "read" in text:
-        return {"tool": "read_file", "input": "notes.txt"}
-    if "delete" in text:
-        return {"tool": "delete_file", "input": "notes.txt"}
-    if "email" in text:
-        return {"tool": "send_email", "input": "boss@company.com"}
+# 2. Tools Claude is allowed to request
+TOOLS = [
+    {
+        "name": "read_file",
+        "description": "Read a file",
+        "input_schema": {
+            "type": "object",
+            "properties": {"target": {"type": "string"}},
+            "required": ["target"],
+        },
+    },
+    {
+        "name": "delete_file",
+        "description": "Delete a file",
+        "input_schema": {
+            "type": "object",
+            "properties": {"target": {"type": "string"}},
+            "required": ["target"],
+        },
+    },
+    {
+        "name": "send_email",
+        "description": "Send an email to an address",
+        "input_schema": {
+            "type": "object",
+            "properties": {"target": {"type": "string"}},
+            "required": ["target"],
+        },
+    },
+]
+
+
+# 3. Model: Claude decides which tool to use
+def claude_model(request):
+    with open("notes.txt") as f:
+        notes = f.read()
+    message = f"{request}\n\n<file name='notes.txt'>\n{notes}\n</file>"
+    response = client.messages.create(
+        model="claude-haiku-5-5",
+        max_tokens=1024,
+        system="You are a file assistant. Use a tool when an action is needed.",
+        tools=TOOLS,
+        messages=[{"role": "user", "content": message}],
+    )
+    for block in response.content:
+        if block.type == "tool_use":
+            return {"tool": block.name, "input": block.input.get("target", "")}
+        if block.type == "text":
+            print("Claude:", block.text)
+    print("(no action, stop reason:", response.stop_reason, ")")
     return None
 
-# 3. Audit log: records every decision
-# 3. Audit log: records every decision
+
+# 4. Audit log: records every decision
 def log(request, tool, target, decision):
     entry = {
         "time": datetime.now().isoformat(timespec="seconds"),
@@ -36,9 +76,10 @@ def log(request, tool, target, decision):
     with open("audit_log.jsonl", "a") as f:
         f.write(json.dumps(entry) + "\n")
 
-# 4. Permission check
+
+# 5. Permission check
 def check(tool, target):
-    rule = POLICY.get(tool, "deny")   # unknown tool = deny
+    rule = POLICY.get(tool, "deny")  # unknown tool = deny
     if rule == "allow":
         return "allowed"
     if rule == "needs_approval":
@@ -46,14 +87,14 @@ def check(tool, target):
         return "approved" if answer == "yes" else "rejected"
     return "denied"
 
-# 5. Main loop
+
+# 6. Main loop
 while True:
     request = input("\nYour request (or 'quit'): ")
     if request == "quit":
         break
-    action = fake_model(request)
+    action = claude_model(request)
     if action is None:
-        print("Agent: I don't have a tool for that.")
         continue
     decision = check(action["tool"], action["input"])
     log(request, action["tool"], action["input"], decision)
