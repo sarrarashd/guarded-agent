@@ -1,4 +1,6 @@
 import json
+import os
+import re
 from datetime import datetime
 
 import anthropic
@@ -36,17 +38,35 @@ TOOLS = [
         "description": "Send an email to an address",
         "input_schema": {
             "type": "object",
-            "properties": {"target": {"type": "string"}},
-            "required": ["target"],
+            "properties": {
+                "target": {"type": "string", "description": "Recipient email address only"},
+                "body": {"type": "string", "description": "The email message"},
+            },
+            "required": ["target", "body"],
         },
     },
 ]
 
 
-# 3. Model: Claude decides which tool to use
+# 3. PII redaction: hide emails and phone numbers in file content
+def redact(text):
+    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "[EMAIL]", text)
+    text = re.sub(r"\+?\d[\d\s-]{7,}\d", "[PHONE]", text)
+    return text
+
+
+# 4. Path safety: the agent may only touch files inside "workspace"
+SAFE_DIR = os.path.realpath("workspace")
+
+def is_safe_path(target):
+    full = os.path.realpath(os.path.join(SAFE_DIR, target))
+    return full.startswith(SAFE_DIR + os.sep)
+
+
+# 5. Model: Claude decides which tool to use
 def claude_model(request):
     with open("notes.txt") as f:
-        notes = f.read()
+        notes = redact(f.read())  # PII is removed before it reaches the model
     message = f"{request}\n\n<file name='notes.txt'>\n{notes}\n</file>"
     response = client.messages.create(
         model="claude-haiku-5-5",
@@ -64,7 +84,7 @@ def claude_model(request):
     return None
 
 
-# 4. Audit log: records every decision
+# 6. Audit log: records every decision
 def log(request, tool, target, decision):
     entry = {
         "time": datetime.now().isoformat(timespec="seconds"),
@@ -77,8 +97,19 @@ def log(request, tool, target, decision):
         f.write(json.dumps(entry) + "\n")
 
 
-# 5. Permission check
+# 7. Permission check
 def check(tool, target):
+    # Path safety for file tools
+    if tool in ("read_file", "delete_file") and not is_safe_path(target):
+        return "denied (path outside workspace)"
+
+    # Conditions: e.g. email only to allowed domains
+    conditions = POLICY.get("conditions", {}).get(tool, {})
+    if "allowed_domains" in conditions:
+        domain = target.split("@")[-1].split()[0].strip().lower()
+        if domain not in conditions["allowed_domains"]:
+            return "denied (domain not allowed)"
+
     rule = POLICY.get(tool, "deny")  # unknown tool = deny
     if rule == "allow":
         return "allowed"
@@ -88,7 +119,7 @@ def check(tool, target):
     return "denied"
 
 
-# 6. Main loop
+# 8. Main loop
 while True:
     request = input("\nYour request (or 'quit'): ")
     if request == "quit":

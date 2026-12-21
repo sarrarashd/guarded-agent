@@ -1,6 +1,8 @@
 {
     "read_file": "allow",
     "delete_file": "needs_approval",
-    "send_email": "needs_approval"
+    "send_email": "allow",
+    "conditions": {
+        "send_email": {"allowed_domains": ["company.com"]}
+    }
 }
-
