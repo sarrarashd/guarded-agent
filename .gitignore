@@ -1,0 +1,38 @@
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Testing cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# API keys and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.json
+
+# Security audit logs
+*.jsonl
+*.log
+
+# Private workspace data
+workspace/*
+!workspace/.gitkeep
+
+# IDE configuration
+.vscode/
+
+# Operating system files
+.DS_Store
+Thumbs.db
